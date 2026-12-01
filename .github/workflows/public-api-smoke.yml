@@ -16,32 +16,44 @@ jobs:
     steps:
       - name: Probe public Vercel FastAPI from outside Vercel
         env:
-          API_ORIGIN: https://uni-parking-buddy-9nrd12az6-fardin-bcc1.vercel.app
+          API_ORIGIN: https://uni-parking-buddy.vercel.app
         run: |
           python3 - <<'PY'
           import json, os, sys
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+          from urllib.parse import urlencode
           from urllib.request import Request, urlopen
           from urllib.error import HTTPError, URLError
 
           origin = os.environ["API_ORIGIN"]
+          target = (datetime.now(ZoneInfo("America/New_York")) + timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0)
+          forecast_path = "/api/forecast?" + urlencode({"mode": "demo", "at": target.strftime("%Y-%m-%dT%H:%M")})
           targets = {
               "/api/health": 200,
               "/api/lots": 200,
               "/api/trends/lot1?days=7": 200,
-              "/api/forecast?mode=demo&at=2026-12-10T13%3A00": 200,
+              "/api/trends/lot2?days=7": 200,
+              "/api/trends/lot3?days=7": 200,
+              "/api/history/lot1/1": 200,
+              forecast_path: 200,
           }
           passed = True
           for path, expected in targets.items():
               try:
-                  request = Request(origin + path, headers={"Accept": "application/json"})
+                  request = Request(origin + path, headers={"Accept": "application/json", "Origin": "https://fardinsamin.github.io"})
                   with urlopen(request, timeout=15) as response:
                       code = response.status
                       content_type = response.headers.get("Content-Type", "")
+                      cors = response.headers.get("Access-Control-Allow-Origin")
                       body = response.read(1024 * 1024)
                   print(f"{path}: HTTP {code}, {content_type}")
                   if code != expected or "json" not in content_type:
                       passed = False
                       continue
+                  if cors not in ("*", "https://fardinsamin.github.io"):
+                      passed = False
+                      print("  FAIL: GitHub Pages origin is not allowed")
                   data = json.loads(body)
                   if path == "/api/health":
                       if data.get("database_configured") is not True:
@@ -53,7 +65,10 @@ jobs:
                           passed = False
                           print("  FAIL: configured lot counts mismatch")
                   elif path.startswith("/api/trends"):
-                      if data.get("lot_id") != "lot1":
+                      if data.get("lot_id") != path.split("/")[3].split("?")[0]:
+                          passed = False
+                  elif path.startswith("/api/history"):
+                      if data.get("lot_id") != "lot1" or data.get("space_id") != "1":
                           passed = False
                   elif path.startswith("/api/forecast"):
                       if data.get("mode") != "demo":

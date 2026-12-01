@@ -1,0 +1,12 @@
+# Vercel Python API excludes desktop inference assets and large recordings.
+# Ignored only during deployment; tracked GitHub data remains untouched.
+footage/
+frontend/
+docs/
+*.pt
+**/*.pt
+.ci-evidence/
+**/__pycache__/
+backend/tests/
+*.pickle
+*.pkl

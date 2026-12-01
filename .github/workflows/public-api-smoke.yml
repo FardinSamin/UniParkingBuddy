@@ -1,0 +1,71 @@
+name: Verify public UniParkingBuddy API
+
+on:
+  push:
+    paths:
+      - .github/workflows/public-api-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-public-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe public Vercel FastAPI from outside Vercel
+        env:
+          API_ORIGIN: https://uni-parking-buddy-9nrd12az6-fardin-bcc1.vercel.app
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          origin = os.environ["API_ORIGIN"]
+          targets = {
+              "/api/health": 200,
+              "/api/lots": 200,
+              "/api/trends/lot1?days=7": 200,
+              "/api/forecast?mode=demo&at=2026-12-10T13%3A00": 200,
+          }
+          passed = True
+          for path, expected in targets.items():
+              try:
+                  request = Request(origin + path, headers={"Accept": "application/json"})
+                  with urlopen(request, timeout=15) as response:
+                      code = response.status
+                      content_type = response.headers.get("Content-Type", "")
+                      body = response.read(1024 * 1024)
+                  print(f"{path}: HTTP {code}, {content_type}")
+                  if code != expected or "json" not in content_type:
+                      passed = False
+                      continue
+                  data = json.loads(body)
+                  if path == "/api/health":
+                      if data.get("database_configured") is not True:
+                          passed = False
+                          print("  FAIL: Vercel DATABASE_URL not active")
+                  elif path == "/api/lots":
+                      lots = data.get("lots", [])
+                      if [lot.get("total_spaces") for lot in lots] != [139, 57, 69]:
+                          passed = False
+                          print("  FAIL: configured lot counts mismatch")
+                  elif path.startswith("/api/trends"):
+                      if data.get("lot_id") != "lot1":
+                          passed = False
+                  elif path.startswith("/api/forecast"):
+                      if data.get("mode") != "demo":
+                          passed = False
+              except HTTPError as error:
+                  print(f"{path}: HTTP {error.code} ({error.headers.get('Content-Type','unknown')})")
+                  passed = False
+              except (URLError, ValueError, TimeoutError, OSError) as error:
+                  print(f"{path}: {type(error).__name__}: {error}")
+                  passed = False
+          if not passed:
+              print("Public API verification failed. Check Vercel Domains, Deployment Protection, logs, and DATABASE_URL.")
+              sys.exit(1)
+          print("Public Vercel API verification passed.")
+          PY

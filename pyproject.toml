@@ -1,0 +1,13 @@
+[project]
+name = "uniparkingbuddy-cloud-api"
+version = "0.1.0"
+description = "Lightweight read-only FastAPI API for UniParkingBuddy"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "psycopg[binary]>=3.2,<4",
+  "tzdata>=2025.1",
+]
+
+[tool.vercel]
+entrypoint = "backend.cloud_api:app"

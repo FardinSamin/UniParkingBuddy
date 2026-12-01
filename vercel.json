@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "backend/cloud_api.py": {
+      "excludeFiles": "{footage/**,frontend/**,*.pt,**/*.pt,docs/**,.github/**,backend/tests/**,**/__pycache__/**}"
+    }
+  }
+}

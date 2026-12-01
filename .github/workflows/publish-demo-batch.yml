@@ -1,0 +1,42 @@
+name: Publish one prerecorded YOLO demo batch to Neon
+
+on:
+  workflow_dispatch:
+    inputs:
+      frame:
+        description: '0-based frame of each prerecorded video (default 0)'
+        required: true
+        default: '0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  detect-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Require private Neon credential
+        shell: bash
+        run: |
+          if [[ -z "$DATABASE_URL" ]]; then
+            echo "::error::NEON_DATABASE_URL repository secret is missing."
+            exit 1
+          fi
+      - name: Install actual CPU-only inference dependencies
+        run: |
+          python -m pip install ultralytics opencv-python-headless 'psycopg[binary]>=3.2,<4' fastapi
+      - name: Verify configured spaces, model files, and recorded videos
+        run: python -m backend.preflight --skip-node
+      - name: Process real prerecorded frames and store anonymous observations
+        run: python -m backend.cloud_demo_batch --frame "${{ inputs.frame }}"

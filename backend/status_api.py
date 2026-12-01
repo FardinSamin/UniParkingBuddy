@@ -62,6 +62,7 @@ class CurrentStatusResponse(BaseModel):
     vehicles_in_spaces: int
     vehicles_outside_spaces: int
     parking_spaces: list[ParkingSpaceResponse]
+    observed_at: str | None = None
 
 
 class HourlyTrendResponse(BaseModel):
@@ -127,7 +128,7 @@ def invalidate_camera_status(camera_name, latest_status, status_lock):
         latest_status.pop(camera_name, None)
 
 
-def create_status_app(camera_captures, latest_status, status_lock, persistence=None):
+def create_status_app(camera_captures, latest_status, status_lock, persistence=None, *, current_provider=None):
     """Construct the FastAPI app without opening video windows or a database."""
     app = FastAPI(
         title="UniParkingBuddy API",
@@ -143,6 +144,16 @@ def create_status_app(camera_captures, latest_status, status_lock, persistence=N
         allow_headers=["*"],
     )
 
+    def current_camera(camera):
+        if current_provider is not None:
+            try:
+                return current_provider(camera)
+            except Exception:
+                logger.exception('Current hosted camera result unavailable')
+                return None
+        with status_lock:
+            return latest_status.get(camera)
+
     def configured_lots():
         """Read only active, validated configured regions and fresh live data."""
         summaries = []
@@ -155,8 +166,7 @@ def create_status_app(camera_captures, latest_status, status_lock, persistence=N
                 continue
 
             ids = [space["id"] for space in configured]
-            with status_lock:
-                live = latest_status.get(camera)
+            live = current_camera(camera)
             observed = None
             if live is not None:
                 live_spaces = live.get("spaces")
@@ -205,12 +215,11 @@ def create_status_app(camera_captures, latest_status, status_lock, persistence=N
                 }
         return _error("Monitored lot not found", 404)
 
-    @app.get("/api/status/{camera}", response_model=CurrentStatusResponse)
+    @app.get("/api/status/{camera}", response_model=CurrentStatusResponse, response_model_exclude_none=True)
     def get_status(camera: str):
-        with status_lock:
-            if camera not in camera_captures:
-                return _error("Camera is not configured or active", 404)
-            current = latest_status.get(camera)
+        if camera not in camera_captures:
+            return _error("Camera is not configured or active", 404)
+        current = current_camera(camera)
 
         if current is None:
             return _error("Parking status is not ready", 503)
@@ -225,6 +234,7 @@ def create_status_app(camera_captures, latest_status, status_lock, persistence=N
                 {"id": space["id"], "occupied": not space["open"]}
                 for space in current["spaces"]
             ],
+            "observed_at": current.get("observed_at"),
         }
 
     @app.get("/api/forecast", response_model=ForecastResponse)

@@ -23,6 +23,7 @@ concurrency:
 jobs:
   detect-and-publish:
     # One explicit push-triggered run; normal future operation is manual.
+    # Presentation refresh request: December 3, 2026.
     if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run one authorized prerecorded parking demo batch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
